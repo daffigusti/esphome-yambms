@@ -164,8 +164,8 @@ binary_sensor:
     id: bms${bms_id}_equalizing
     device_class: battery_charging
     lambda: |-
-      if (id(bms${bms_id}_errors_bitmask).has_state()) {
-        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_errors_bitmask).state);
+      if (id(bms${bms_id}_bms_alarm_status_2).has_state()) {
+        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_bms_alarm_status_2).state);
         return !(bitmask & 0x1000);  // Check bit 12 (0x1000) for charging allowed
       }
       return {};  // Return an empty optional if no state is available
@@ -1128,9 +1128,19 @@ sensor:
     modbus_controller_id: bms${bms_id}
     address: 0x1038
     register_type: holding
-    id: bms${bms_id}_errors_bitmask
-    name: "${name} ${bms_name} error bitmask"
+    id: bms${bms_id}_bms_alarm_status_2
+    name: "${name} ${bms_name} BMS alarm status 2"
     value_type: U_WORD
+    accuracy_decimals: 0
+
+  - platform: modbus_controller
+    modbus_controller_id: bms${bms_id}
+    id: bms${bms_id}_bms_alarm_status_5
+    name: "${name} ${bms_name} BMS alarm status 5"
+    address: 0x103B
+    register_type: holding
+    value_type: U_WORD
+    accuracy_decimals: 0
 
   - platform: modbus_controller
     modbus_controller_id: bms${bms_id}
@@ -1145,8 +1155,8 @@ sensor:
     name: "${name} ${bms_name} Charge MOS State"
     id: bms${bms_id}_charge_mos_state
     lambda: |-
-      if (id(bms${bms_id}_errors_bitmask).has_state()) {
-        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_errors_bitmask).state);
+      if (id(bms${bms_id}_bms_alarm_status_2).has_state()) {
+        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_bms_alarm_status_2).state);
         return (bitmask & 0x0010) ? false : true;  // BIT4: 0=on, 1=off
       }
       return {};
@@ -1155,8 +1165,8 @@ sensor:
     name: "${name} ${bms_name} Discharge MOS State"
     id: bms${bms_id}_discharge_mos_state
     lambda: |-
-      if (id(bms${bms_id}_errors_bitmask).has_state()) {
-        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_errors_bitmask).state);
+      if (id(bms${bms_id}_bms_alarm_status_2).has_state()) {
+        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_bms_alarm_status_2).state);
         return (bitmask & 0x0020) ? false : true;  // BIT5: 0=on, 1=off
       }
       return {};
@@ -1165,8 +1175,8 @@ sensor:
     name: "${name} ${bms_name} Charging Status"
     id: bms${bms_id}_charging_status
     lambda: |-
-      if (id(bms${bms_id}_errors_bitmask).has_state()) {
-        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_errors_bitmask).state);
+      if (id(bms${bms_id}_bms_alarm_status_2).has_state()) {
+        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_bms_alarm_status_2).state);
         return (bitmask & 0x0100) ? true : false;  // BIT0 of low byte (DATA3): charging status
       }
       return {};
@@ -1175,8 +1185,8 @@ sensor:
     name: "${name} ${bms_name} Discharging Status"
     id: bms${bms_id}_discharging_status
     lambda: |-
-      if (id(bms${bms_id}_errors_bitmask).has_state()) {
-        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_errors_bitmask).state);
+      if (id(bms${bms_id}_bms_alarm_status_2).has_state()) {
+        uint16_t bitmask = static_cast<uint16_t>(id(bms${bms_id}_bms_alarm_status_2).state);
         return (bitmask & 0x0200) ? true : false;  // BIT1 of low byte (DATA3): discharge status
       }
       return {};
@@ -1373,6 +1383,53 @@ text_sensor:
       }
 
       return result.empty() ? std::string("No alarms or notable states") : result;
+
+  - platform: modbus_controller
+    modbus_controller_id: bms${bms_id}
+    address: 0x103B
+    register_type: holding
+    name: "${name} ${bms_name} BMS Alarm Status 5"
+    raw_encode: HEXBYTES
+    lambda: |-
+      uint16_t raw_value = modbus_controller::word_from_hex_str(x, 0);
+      uint8_t hbyte = (raw_value >> 8) & 0xFF;  // High byte
+      uint8_t lbyte = raw_value & 0xFF;         // Low byte
+
+      std::vector<std::string> alarms;
+
+      // High byte alarms (DATA 0)
+      if (hbyte & 0x01) alarms.push_back("Ambient over temperature alarm");
+      if (hbyte & 0x02) alarms.push_back("Environment under temperature alarm");
+      if (hbyte & 0x04) alarms.push_back("MOS over temperature alarm");
+      if (hbyte & 0x08) alarms.push_back("SOC too low alarm");
+      if (hbyte & 0x10) alarms.push_back("Overpressure alarm");
+      if (hbyte & 0x20) alarms.push_back("Battery over temperature warning");
+      if (hbyte & 0x40) alarms.push_back("Battery discharge under temperature alarm");
+      if (hbyte & 0x80) alarms.push_back("(reserved)");
+
+      // Low byte alarms (DATA 1)
+      if (lbyte & 0x01) alarms.push_back("Cell overvoltage alarm");
+      if (lbyte & 0x02) alarms.push_back("Cell undervoltage alarm");
+      if (lbyte & 0x04) alarms.push_back("Overall overvoltage warning");
+      if (lbyte & 0x08) alarms.push_back("Overall undervoltage warning");
+      if (lbyte & 0x10) alarms.push_back("Overcharge alarm");
+      if (lbyte & 0x20) alarms.push_back("Ignore the overcurrent warning");
+      if (lbyte & 0x40) alarms.push_back("Battery charging over temperature alarm");
+      if (lbyte & 0x80) alarms.push_back("Battery charging under temperature alarm");
+
+      if (alarms.empty()) {
+        return std::string("No alarms");
+      } else {
+        std::string result = "Alarms: ";
+        for (size_t i = 0; i < alarms.size(); ++i) {
+          result += alarms[i];
+          if (i < alarms.size() - 1) {
+            result += ", ";
+          }
+        }
+        return result;
+      }
+
   - platform: modbus_controller
     modbus_controller_id: bms${bms_id}
     address: 0x103c

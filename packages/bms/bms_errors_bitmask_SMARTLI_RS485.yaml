@@ -63,6 +63,27 @@
   # BIT6: Charging over temperature protection
   # BIT7: Charging under temperature protection
 
+  # BMS Alarm Status 5 (0x103B) - 16bit
+  # Hbyte (DATA0):
+  # BIT0: Ambient over temperature alarm
+  # BIT1: Environment under temperature alarm
+  # BIT2: MOS over temperature alarm
+  # BIT3: SOC too low alarm
+  # BIT4: Overpressure alarm
+  # BIT5: Battery over temperature warning
+  # BIT6: Battery discharge under temperature alarm
+  # BIT7: (reserved)
+  #
+  # Lbyte (DATA1):
+  # BIT0: Cell overvoltage alarm
+  # BIT1: Cell undervoltage alarm
+  # BIT2: Overall overvoltage warning
+  # BIT3: Overall undervoltage warning
+  # BIT4: Overcharge alarm
+  # BIT5: Ignore the overcurrent warning
+  # BIT6: Battery charging over temperature alarm
+  # BIT7: Battery charging under temperature alarm
+
   # +--------------------------------------+
   # | YamBMS Errors Bitmask (16bit)        |
   # +--------------------------------------+
@@ -97,8 +118,9 @@ sensor:
         - delta: 1
     lambda: |-
       uint16_t bms_alarm_1 = id(bms${bms_id}_bms_alarm_status_1).state;
-      uint16_t bms_alarm_2 = id(bms${bms_id}_errors_bitmask).state;
+      uint16_t bms_alarm_2 = id(bms${bms_id}_bms_alarm_status_2).state;
       uint16_t bms_alarm_3 = id(bms${bms_id}_bms_alarm_status_3).state;
+      uint16_t bms_alarm_5 = id(bms${bms_id}_bms_alarm_status_5).state;
       uint16_t yambms_errors_bitmask = 0;
 
       // BMS Alarm Status 1 (0x1037) mappings
@@ -116,32 +138,63 @@ sensor:
       }
 
       // BMS Alarm Status 2 (0x1038) mappings
-      if (bms_alarm_2 > 0) {
-        if (bms_alarm_2 & 0x0001) yambms_errors_bitmask |= 0x0008; // Discharge overtemperature -> Battery high temperature alarm
-        if (bms_alarm_2 & 0x0002) yambms_errors_bitmask |= 0x0010; // Discharge undertemperature -> Battery low temperature alarm
-        if (bms_alarm_2 & 0x0004) yambms_errors_bitmask |= 0x0002; // Overall Overvoltage -> Battery high voltage alarm
-        if (bms_alarm_2 & 0x0008) yambms_errors_bitmask |= 0x0001; // Startup failed -> General alarm
-        // Note: BIT4 and BIT5 are MOS states (0=on, 1=off), not error conditions
-        // Only trigger contactor alarm if MOS is off AND there should be current flow
-        if (bms_alarm_2 & 0x0400) yambms_errors_bitmask |= 0x0400; // Short circuit protection -> Short circuit alarm
-        if (bms_alarm_2 & 0x1000) yambms_errors_bitmask |= 0x0002; // Overvoltage protection -> Battery high voltage alarm
-        if (bms_alarm_2 & 0x2000) yambms_errors_bitmask |= 0x0004; // Undervoltage protection -> Battery low voltage alarm
-        if (bms_alarm_2 & 0x4000) yambms_errors_bitmask |= 0x0020; // Charging over temperature -> Battery high temperature charge alarm
-        if (bms_alarm_2 & 0x8000) yambms_errors_bitmask |= 0x0040; // Charging under temperature -> Battery low temperature charge alarm
+      if (bms_alarm_2 > 1) {  // Changed from > 0 to > 1 since value 1 indicates normal operation
+        // High byte alarms (DATA2)
+        if (bms_alarm_2 & 0x0100) yambms_errors_bitmask |= 0x0008; // BIT0: Discharge over temperature -> Battery high temperature alarm
+        if (bms_alarm_2 & 0x0200) yambms_errors_bitmask |= 0x0010; // BIT1: Discharge under temperature -> Battery low temperature alarm
+        if (bms_alarm_2 & 0x0400) yambms_errors_bitmask |= 0x0002; // BIT2: Overall Overvoltage -> Battery high voltage alarm
+        if (bms_alarm_2 & 0x0800) yambms_errors_bitmask |= 0x0001; // BIT3: Startup failed -> General alarm
+        // BIT4 and BIT5 are MOS states (0=on, 1=off), not error conditions - handled in template sensors
+
+        // Low byte alarms (DATA3)
+        // BIT0 and BIT1 are status bits (charging/discharging), not alarms
+        if (bms_alarm_2 & 0x0004) yambms_errors_bitmask |= 0x0400; // BIT2: Short circuit protection -> Short circuit alarm
+        if (bms_alarm_2 & 0x0010) yambms_errors_bitmask |= 0x0002; // BIT4: Overvoltage protection -> Battery high voltage alarm
+        if (bms_alarm_2 & 0x0020) yambms_errors_bitmask |= 0x0004; // BIT5: Undervoltage protection -> Battery low voltage alarm
+        if (bms_alarm_2 & 0x0040) yambms_errors_bitmask |= 0x0020; // BIT6: Charging over temperature -> Battery high temperature charge alarm
+        if (bms_alarm_2 & 0x0080) yambms_errors_bitmask |= 0x0040; // BIT7: Charging under temperature -> Battery low temperature charge alarm
       }
 
       // BMS Alarm Status 3 (0x1039) mappings
       if (bms_alarm_3 > 0) {
-        if (bms_alarm_3 & 0x0001) yambms_errors_bitmask |= 0x0010; // Environmental low temperature -> Battery low temperature alarm
-        if (bms_alarm_3 & 0x0002) yambms_errors_bitmask |= 0x0008; // Environmental high temperature -> Battery high temperature alarm
-        if (bms_alarm_3 & 0x0080) yambms_errors_bitmask |= 0x0001; // Fan on -> General alarm
-        if (bms_alarm_3 & 0x0100) yambms_errors_bitmask |= 0x0200; // Force charging MOS on -> Contactor alarm
-        if (bms_alarm_3 & 0x0200) yambms_errors_bitmask |= 0x0200; // Force charging MOS off -> Contactor alarm
-        if (bms_alarm_3 & 0x0400) yambms_errors_bitmask |= 0x0200; // Forced discharge MOS on -> Contactor alarm
-        if (bms_alarm_3 & 0x0800) yambms_errors_bitmask |= 0x0200; // Forced discharge MOS off -> Contactor alarm
-        if (bms_alarm_3 & 0x2000) yambms_errors_bitmask |= 0x0008; // MOSFET over temperature -> Battery high temperature alarm
-        if (bms_alarm_3 & 0x4000) yambms_errors_bitmask |= 0x0010; // MOSFET low temperature -> Battery low temperature alarm
-        if (bms_alarm_3 & 0x8000) yambms_errors_bitmask |= 0x0040; // Charging temperature too low -> Battery low temperature charge alarm
+        // High byte alarms (DATA4)
+        if (bms_alarm_3 & 0x0100) yambms_errors_bitmask |= 0x0010; // BIT0: Environmental low temperature -> Battery low temperature alarm
+        if (bms_alarm_3 & 0x0200) yambms_errors_bitmask |= 0x0008; // BIT1: Environmental high temperature -> Battery high temperature alarm
+        // BIT2-BIT6 are reserved
+        if (bms_alarm_3 & 0x8000) yambms_errors_bitmask |= 0x0001; // BIT7: Fan on -> General alarm
+
+        // Low byte alarms (DATA5)
+        if (bms_alarm_3 & 0x0001) yambms_errors_bitmask |= 0x0200; // BIT0: Force charging MOS on -> Contactor alarm
+        if (bms_alarm_3 & 0x0002) yambms_errors_bitmask |= 0x0200; // BIT1: Force charging MOS off -> Contactor alarm
+        if (bms_alarm_3 & 0x0004) yambms_errors_bitmask |= 0x0200; // BIT2: Forced discharge MOS on -> Contactor alarm
+        if (bms_alarm_3 & 0x0008) yambms_errors_bitmask |= 0x0200; // BIT3: Forced discharge MOS off -> Contactor alarm
+        if (bms_alarm_3 & 0x0010) yambms_errors_bitmask |= 0x0001; // BIT4: Heating pad on -> General alarm
+        if (bms_alarm_3 & 0x0020) yambms_errors_bitmask |= 0x0008; // BIT5: MOSFET over temperature -> Battery high temperature alarm
+        if (bms_alarm_3 & 0x0040) yambms_errors_bitmask |= 0x0010; // BIT6: MOSFET low temperature -> Battery low temperature alarm
+        if (bms_alarm_3 & 0x0080) yambms_errors_bitmask |= 0x0040; // BIT7: Charging temperature too low -> Battery low temperature charge alarm
+      }
+
+      // BMS Alarm Status 5 (0x103B) mappings
+      if (bms_alarm_5 > 0) {
+        // High byte alarms (DATA 0)
+        if (bms_alarm_5 & 0x0001) yambms_errors_bitmask |= 0x0008; // Ambient over temperature -> Battery high temperature alarm
+        if (bms_alarm_5 & 0x0002) yambms_errors_bitmask |= 0x0010; // Environment under temperature -> Battery low temperature alarm
+        if (bms_alarm_5 & 0x0004) yambms_errors_bitmask |= 0x0008; // MOS over temperature -> Battery high temperature alarm
+        if (bms_alarm_5 & 0x0008) yambms_errors_bitmask |= 0x0004; // SOC too low -> Battery low voltage alarm
+        if (bms_alarm_5 & 0x0010) yambms_errors_bitmask |= 0x0001; // Overpressure -> General alarm
+        if (bms_alarm_5 & 0x0020) yambms_errors_bitmask |= 0x0008; // Battery over temperature warning -> Battery high temperature alarm
+        if (bms_alarm_5 & 0x0040) yambms_errors_bitmask |= 0x0010; // Battery discharge under temperature -> Battery low temperature alarm
+        // BIT7 is reserved
+
+        // Low byte alarms (DATA 1)
+        if (bms_alarm_5 & 0x0100) yambms_errors_bitmask |= 0x0002; // Cell overvoltage -> Battery high voltage alarm
+        if (bms_alarm_5 & 0x0200) yambms_errors_bitmask |= 0x0004; // Cell undervoltage -> Battery low voltage alarm
+        if (bms_alarm_5 & 0x0400) yambms_errors_bitmask |= 0x0002; // Overall overvoltage warning -> Battery high voltage alarm
+        if (bms_alarm_5 & 0x0800) yambms_errors_bitmask |= 0x0004; // Overall undervoltage warning -> Battery low voltage alarm
+        if (bms_alarm_5 & 0x1000) yambms_errors_bitmask |= 0x0100; // Overcharge -> Battery high charge current alarm
+        if (bms_alarm_5 & 0x2000) yambms_errors_bitmask |= 0x0001; // Ignore overcurrent warning -> General alarm
+        if (bms_alarm_5 & 0x4000) yambms_errors_bitmask |= 0x0020; // Battery charging over temperature -> Battery high temperature charge alarm
+        if (bms_alarm_5 & 0x8000) yambms_errors_bitmask |= 0x0040; // Battery charging under temperature -> Battery low temperature charge alarm
       }
 
       return yambms_errors_bitmask;
