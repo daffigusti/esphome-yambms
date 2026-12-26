@@ -359,11 +359,12 @@ script:
     then:
       - delay: ${canbus_link_timer}
       - lambda: |-
+          // No ACK in time: report it even when sending is never paused
+          id(canbus${canbus_id}_status).publish_state(false);                 // Set CANBUS status to OFF
+          id(inverter_com_status).publish_state(false);                       // Set Inverter com. status to OFF
           if (${canbus_link_timer_enabled} == true)
           {
             id(canbus${canbus_id}_send_canbus_data) = false;                  // Stop sending CANBUS frames
-            id(canbus${canbus_id}_status).publish_state(false);               // Set CANBUS status to OFF
-            id(inverter_com_status).publish_state(false);                     // Set Inverter com. status to OFF
           }
 
 # +--------------------------------------+
