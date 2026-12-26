@@ -1,0 +1,40 @@
+# Updated : 2026.12.26
+# Version : 1.8.2
+# GitHub  : https://github.com/daffigusti/esphome-yambms
+
+# This YAML is free software: you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation, either version 3
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/gpl.html>.
+
+# RS485 bus shared by all SMARTLI packs. Include it once per UART.
+
+substitutions:
+  # Modbus
+  smartli_modbus_id: modbus_smartli
+  smartli_modbus_baud_rate: '9600'
+  smartli_modbus_send_wait_time: '200ms'
+  smartli_modbus_turnaround_time: '200ms' # replaces the former command_throttle
+  # Modbus Controller
+  smartli_modbus_update_interval: '10s'
+
+packages:
+  smartli_uart: !include
+    file: ../board/board_options_itf_${smartli_modbus_uart_id}.yaml
+    vars:
+      uart_baud_rate: ${smartli_modbus_baud_rate}
+
+modbus:
+  - uart_id: ${smartli_modbus_uart_id}
+    id: ${smartli_modbus_id}
+    role: client
+    send_wait_time: ${smartli_modbus_send_wait_time}
+    turnaround_time: ${smartli_modbus_turnaround_time}
